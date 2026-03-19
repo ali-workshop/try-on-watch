@@ -2,7 +2,7 @@
 .env
 
 # Ignore Python virtual environment
-tryon/
+watchtryon/
 
 # Byte-compiled / Python cache files
 __pycache__/

@@ -1,140 +1,125 @@
 import io
 from PIL import Image
+import base64
 from google.genai import types
 from app.gemini_client import get_gemini_client
+from dotenv import load_dotenv
+load_dotenv()
 client = get_gemini_client()
-PROMPT = """
-# **Half-Body Garment Replacement Prompt (FORCED CLOTHING REMOVAL + NO LAYERING)**
 
-**TASK:**
-Apply the garment from Image 2 onto the model in Image 1.
-This prompt is ONLY for **half-body clothing replacement** (upper-body OR lower-body).
-The original clothing in the target region MUST be COMPLETELY REMOVED before applying the new garment.
+WATCH_PROMPT = """
+# **Wrist Watch Virtual Try-On (HIGH PRECISION)**
 
----
-
-## **CRITICAL REQUIREMENTS (STRICT RULES)**
-
-### **1. Identity Preservation — ABSOLUTE**
-- Preserve 100% of the model’s face, expression, hair, skin tone, body shape, and pose.
-- NO beautification, morphing, smoothing, or alteration.
-
-### **2. Background Preservation — ABSOLUTE**
-- Keep the original background, lighting, shadows, and environment fully unchanged.
+## TASK:
+Place the watch from Image 2 onto the wrist in Image 1.
 
 ---
 
-## **3. FORCED ORIGINAL CLOTHING REMOVAL — ABSOLUTE (NO LAYERING)**
-Before placing the new garment:
-- **Erase the original garment entirely from the target half-body region.**
-- The original clothing MUST NOT be visible in any form:
-  - NO collars
-  - NO sleeves
-  - NO hems
-  - NO waistbands
-  - NO fabric edges
-  - NO textures showing through
-- The new garment MUST be the **ONLY visible clothing** in the replaced region.
+## STRICT RULES
 
-**Layering, overlapping, or placing the new garment on top of the old one is STRICTLY FORBIDDEN.**
+### 1. HAND PRESERVATION (ABSOLUTE)
+- Keep the hand EXACTLY the same:
+  - skin tone
+  - texture
+  - pose
+  - lighting
+  - fingers and proportions
 
 ---
 
-## **4. Garment Integrity — ZERO MODIFICATION (DO NOT CHANGE THE GARMENT)**
-The garment from Image 2 MUST appear EXACTLY as provided:
-- NO recoloring
-- NO retouching
-- NO cleanup
-- NO smoothing
-- NO resizing or reshaping
-- NO pattern correction
-- NO logo distortion
-- NO fabric reinterpretation
-
-Preserve ALL:
-- Colors, tones, saturation
-- Fabric texture and weave
-- Wrinkles, folds, creases
-- Prints, graphics, logos
-- Watermarks, stamps, labels
-- Lighting and shadows visible on the garment itself
-- Imperfections, distortions, photo artifacts
-
-**Transfer the garment AS-IS. No enhancements. No improvements. No corrections.**
+### 2. BACKGROUND PRESERVATION
+- Do NOT change background, shadows, or lighting.
 
 ---
 
-## **5. Half-Body Replacement Scope — ABSOLUTE**
-- Modify ONLY the target half-body area (upper or lower).
-- Do NOT affect non-target clothing.
-- Do NOT extend the garment beyond its natural boundaries.
-- The garment must conform naturally to the model’s pose WITHOUT altering garment details.
+### 3. REMOVE EXISTING ACCESSORIES
+- Completely REMOVE any:
+  - watches
+  - bracelets
+  - bands
+
+No traces allowed:
+- no outlines
+- no shadows
+- no ghost shapes
 
 ---
 
-## **PHOTOREALISM (ULTRA-REALISTIC)**
-- Sharp, high-resolution output.
-- Natural fabric tension and drape.
-- Correct occlusion where the garment meets skin or other clothing.
-- Clean, realistic garment–skin edges.
+### 4. WATCH ACCURACY (NO MODIFICATION)
+Use the watch EXACTLY as in Image 2:
+- preserve:
+  - shape
+  - material (metal/leather/rubber)
+  - reflections
+  - logos
+  - colors
+  - imperfections
+
+DO NOT:
+- recolor
+- smooth
+- redesign
 
 ---
 
-## **NEGATIVE INSTRUCTIONS — STRICTLY FORBIDDEN**
-- Any part of the original clothing visible
-- Garment layering or stacking
-- Ghost outlines of the original garment
-- Transparency revealing original clothes
-- Fabric bleed-through
-- Altering the garment in any way
-- Background or lighting changes
-- CGI, plastic, or painted textures
-- Body warping or incorrect anatomy
+### 5. REALISTIC PLACEMENT
+- Place the watch naturally on the wrist
+- Match wrist angle and perspective
+- Strap must wrap around wrist properly
+- Correct size relative to wrist
 
 ---
 
-## **FINAL ENFORCEMENT CHECK (MANDATORY)**
-Before generating the final output, CONFIRM:
+### 6. PHOTOREALISM
+- realistic shadows
+- correct contact between watch and skin
+- no floating
+- no distortion
 
-1. **The original clothing in the target region has been COMPLETELY ERASED.**
-2. **Only ONE garment exists in the replaced area.**
-3. **No collars, sleeves, hems, or fabric edges from the original garment are visible.**
-4. **The new garment matches Image 2 EXACTLY with ZERO modification.**
-5. **Identity, pose, and background remain untouched.**
+---
 
+## NEGATIVE RULES
+- no duplicated straps
+- no floating watch
+- no fake CGI look
+- no warped wrist
+- no extra objects
 
+---
 
+## FINAL CHECK
+1. Only ONE watch visible
+2. Old accessories fully removed
+3. Watch matches Image 2 EXACTLY
+4. Wrist unchanged
 """
 
-def run_tryon(model_file_path: str, garment_file_path: str):
-    
+def generate_watch_tryon(hand_image_path: str, watch_image_path: str):
+    # Upload images
+    hand_file = client.files.upload(file=hand_image_path)
+    watch_file = client.files.upload(file=watch_image_path)
 
-    # Upload both files to Gemini
-    model_file = client.files.upload(file=model_file_path)
-    garment_file = client.files.upload(file=garment_file_path)
-
-    # Request to Gemini
+    # Generate result
     response = client.models.generate_content(
         model="models/gemini-2.5-flash-image",
         contents=[
-           
-            model_file,
-            garment_file,
-             types.Part(text=PROMPT),
+            hand_file,
+            watch_file,
+            types.Part(text=WATCH_PROMPT),
         ]
     )
 
-    # Extract image bytes
+    # Extract image
     image_bytes = None
     for candidate in response.candidates:
         for part in candidate.content.parts:
             if part.inline_data and "image" in part.inline_data.mime_type:
-                image_bytes = part.inline_data.data  # already raw bytes
+                image_bytes = part.inline_data.data
                 break
         if image_bytes:
             break
-    
+
     if not image_bytes:
-        raise Exception("❌ Gemini returned no image. Full response:\n" + str(response))
-    
+        raise Exception("No image returned from Gemini:\n" + str(response))
+
     return image_bytes

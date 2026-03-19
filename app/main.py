@@ -3,48 +3,47 @@ import uuid
 import shutil
 from fastapi import FastAPI, File, UploadFile
 from fastapi.responses import JSONResponse
-from app.tryon import run_tryon
 import base64
-from dotenv import load_dotenv
+from app.tryon import generate_watch_tryon
 
-from fastapi.middleware.cors import CORSMiddleware
 app = FastAPI()
-origins = [
-    "http://localhost:3000",  # your frontend origin
-    "https://try-cloth-on.sophitica.ai",  # add production frontend if needed
-    "https://virtual-try-on.majdoleen-irq.com"
-]
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=origins,          # Allowed origins
-    allow_credentials=True,
-    allow_methods=["*"],            # Allow GET, POST, etc.
-    allow_headers=["*"],            # Allow all headers
-)
-@app.post("/tryon")
-async def tryon(model_image: UploadFile = File(...), garment_image: UploadFile = File(...)):
-    # Create temp filenames
-    model_path = f"/tmp/{uuid.uuid4()}_{model_image.filename}"
-    garment_path = f"/tmp/{uuid.uuid4()}_{garment_image.filename}"
+# Ensure tmp folder exists
+TMP_DIR = os.path.join(os.getcwd(), "tmp")
+os.makedirs(TMP_DIR, exist_ok=True)
 
-    # Save uploaded files temporarily
-    with open(model_path, "wb") as f:
-        shutil.copyfileobj(model_image.file, f)
+# Folder to save results
+RESULTS_DIR = os.path.join(os.getcwd(), "results")
+os.makedirs(RESULTS_DIR, exist_ok=True)
 
-    with open(garment_path, "wb") as f:
-        shutil.copyfileobj(garment_image.file, f)
+@app.post("/watch-tryon")
+async def watch_tryon_endpoint(
+    hand_image: UploadFile = File(...),
+    watch_image: UploadFile = File(...)
+):
+    hand_path = os.path.join(TMP_DIR, f"{uuid.uuid4()}_{hand_image.filename}")
+    watch_path = os.path.join(TMP_DIR, f"{uuid.uuid4()}_{watch_image.filename}")
 
     try:
-        # Run try-on logic
-        result_bytes = run_tryon(model_path, garment_path)
+        # Save uploaded images
+        with open(hand_path, "wb") as f:
+            shutil.copyfileobj(hand_image.file, f)
 
-        # Convert to base64 for frontend
-        result_base64 = base64.b64encode(result_bytes).decode("utf-8")
+        with open(watch_path, "wb") as f:
+            shutil.copyfileobj(watch_image.file, f)
+
+        # Run AI try-on
+        result_bytes = generate_watch_tryon(hand_path, watch_path)
+
+        # Save result to results folder
+        result_filename = f"tryon_result_{uuid.uuid4()}.png"
+        result_path = os.path.join(RESULTS_DIR, result_filename)
+        with open(result_path, "wb") as f:
+            f.write(result_bytes)
 
         return {
             "success": True,
-            "image_base64": result_base64
+            "saved_path": result_path
         }
 
     except Exception as e:
@@ -52,9 +51,10 @@ async def tryon(model_image: UploadFile = File(...), garment_image: UploadFile =
             status_code=500,
             content={"success": False, "error": str(e)}
         )
+
     finally:
-        # Cleanup temp files
-        if os.path.exists(model_path):
-            os.remove(model_path)
-        if os.path.exists(garment_path):
-            os.remove(garment_path)
+        # Clean up temp files
+        if os.path.exists(hand_path):
+            os.remove(hand_path)
+        if os.path.exists(watch_path):
+            os.remove(watch_path)
